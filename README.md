@@ -1,4 +1,4 @@
-# 💰 PIGGY@BIT: The Decentralized Savings Vault
+# 💰 PIGGY VALUT: The Decentralized Savings Vault
 
 <div align="center">
   <h3>Secure. Disciplined. On-Chain.</h3>
@@ -12,7 +12,7 @@
 
 ---
 
-## 🚀 Why PIGGY@BIT?
+## 🚀 Why PIGGY VAULT?
 
 Traditional savings accounts are too easy to dip into. **PIGGY@BIT** solves this by locking your funds behind **condition-based smart contracts**. Whether you're saving for a vacation, a new gadget, or a long-term investment, our "forced discipline" ensures you stay on track.
 
