@@ -15,6 +15,8 @@ export function createOtpWidget({
   let resendTimer = null;
   let expLeft = expirySeconds;
   let resendLeft = resendCooldownSeconds;
+  let expiresAt = 0;
+  let resendAt = 0;
 
   const alertSlot = el("div", { class: "hidden" });
   const expiryLabel = el("span", { class: "text-xs text-muted tabular" });
@@ -83,15 +85,17 @@ export function createOtpWidget({
   const startTimers = (newExp = expirySeconds, newResend = resendCooldownSeconds) => {
     expLeft = newExp;
     resendLeft = newResend;
+    expiresAt = Date.now() + newExp * 1000;
+    resendAt = Date.now() + newResend * 1000;
     clearInterval(expiryTimer);
     clearInterval(resendTimer);
     updateCountdowns();
     expiryTimer = setInterval(() => {
-      if (expLeft > 0) expLeft -= 1;
+      expLeft = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
       updateCountdowns();
     }, 1000);
     resendTimer = setInterval(() => {
-      if (resendLeft > 0) resendLeft -= 1;
+      resendLeft = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
       updateCountdowns();
     }, 1000);
   };

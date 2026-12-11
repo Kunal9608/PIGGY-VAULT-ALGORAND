@@ -393,6 +393,15 @@ async def verify_otp_and_login(
         raise AuthenticationError("Invalid or expired verification code.", code="INVALID_OTP")
     if user.status == AccountStatus.SUSPENDED.value:
         raise ForbiddenError("Account is suspended.", code="ACCOUNT_SUSPENDED")
+    if identifier:
+        try:
+            kind, normalized = normalize_identifier(identifier)
+        except ValueError as exc:
+            raise AuthenticationError("Invalid verification code.", code="INVALID_OTP") from exc
+        matches = (user.email_blind_index == compute_blind_index(normalized, namespace="email")
+                   if kind == "email" else user.username_normalized == normalized)
+        if not matches:
+            raise AuthenticationError("Invalid verification code.", code="INVALID_OTP")
     if challenge.purpose != purpose.value or purpose not in {OtpPurpose.LOGIN, OtpPurpose.REGISTER}:
         raise AuthenticationError("Invalid verification code.", code="INVALID_OTP")
     if challenge.consumed_at is not None or challenge.invalidated_at is not None:

@@ -17,15 +17,19 @@
   --border: #E2E8F0;
   --border-strong: #CBD5E1;
 
-  --primary: #059669;
-  --primary-hover: #047857;
-  --primary-accent: #059669;
-  --primary-soft: #10B981;
-  --primary-tint: #ECFDF5;
-  --accent: #059669;
-  --accent-tint: #ECFDF5;
-  --accent-border: #A7F3D0;
-  --accent-glow: rgba(5, 150, 105, 0.10);
+  --primary: #1558C9;
+  --primary-hover: #0F44A3;
+  --primary-accent: #1558C9;
+  --primary-soft: #1D68E5;
+  --primary-tint: #EDF3FC;
+  --accent: #1558C9;
+  --accent-tint: #EDF3FC;
+  --accent-border: #B8CEF2;
+  --accent-glow: rgba(21, 88, 201, 0.10);
+  --primary-action: var(--primary);
+  --primary-action-hover: var(--primary-hover);
+  --border-focus: #1558C9;
+  --chart-primary: #1558C9;
   --on-primary: #FFFFFF;
 
   --success: #059669;

@@ -9,10 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.dependencies.auth import AuthContext, get_current_auth, get_current_auth_passive
 from backend.app.core.config import settings
 from backend.app.core.constants import OtpPurpose
-from backend.app.core.exceptions import RateLimitError
-from backend.app.integrations.redis.client import redis_manager
 from backend.app.core.encryption import decrypt_field, generate_csrf_token
+from backend.app.core.exceptions import RateLimitError
 from backend.app.database.session import get_db
+from backend.app.integrations.redis.client import redis_manager
 from backend.app.schemas.v1 import OtpRequestPayload, OtpVerifyPayload, RegisterRequest
 from backend.app.services.auth.service import (
     record_audit_log,
@@ -39,6 +39,10 @@ def _set_session_cookie(response: Response, raw_token: str) -> None:
 
 @router.post("/register", status_code=202)
 async def register(payload: RegisterRequest, request: Request, db: AsyncSession = Depends(get_db)) -> dict:
+    ip = request.client.host if request.client else "unknown"
+    allowed, retry = await redis_manager.check_rate_limit(f"otp-request:{ip}", settings.OTP_IP_LIMIT_PER_HOUR, 3600)
+    if not allowed:
+        raise RateLimitError("Too many verification requests.", retry_after=retry)
     return await register_investor(
         db,
         full_name=payload.full_name,

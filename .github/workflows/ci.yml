@@ -49,6 +49,13 @@ jobs:
       - name: Validate PostgreSQL Alembic DDL
         run: cd backend && alembic upgrade head --sql > /dev/null
 
+      - name: Apply migrations to disposable PostgreSQL
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+asyncpg://postgres:ci_postgres_password@localhost:5432/piggyvault_v2
+          DATABASE_SSL_MODE: disable
+        run: cd backend && alembic upgrade head
+
       - name: Run Automated Test Suites
         env:
           APP_ENV: test

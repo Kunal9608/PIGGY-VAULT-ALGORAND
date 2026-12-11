@@ -19,8 +19,8 @@ from backend.app.core.constants import EmailPriority, JobStatus, VaultStatus
 from backend.app.core.encryption import decrypt_field
 from backend.app.core.logging import logger
 from backend.app.database.connection import build_engine
-from backend.app.integrations.redis.client import redis_manager
 from backend.app.integrations.coingecko.client import price_service
+from backend.app.integrations.redis.client import redis_manager
 from backend.app.models.auth import AuthChallenge, AuthSession, User, UserSettings
 from backend.app.models.comms_audit import BackgroundJob, EmailOutbox, EventOutbox
 from backend.app.models.financial import IdempotencyKey
@@ -31,7 +31,7 @@ from backend.app.services.reconciliation.service import run_reconciliation
 
 async def run_email_cycle(session_maker: async_sessionmaker[AsyncSession]) -> int:
     async with session_maker() as db:
-        count = await process_pending_emails(db, limit=settings.EMAIL_WORKER_CONCURRENCY * 4)
+        count = await process_pending_emails(db, limit=1)
         await db.commit()
         return count
 
