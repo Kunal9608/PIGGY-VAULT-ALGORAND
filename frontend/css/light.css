@@ -1,0 +1,44 @@
+/* PIGGY VAULT V2.0 — Light Theme Palette (Institutional Wealth & Savings FinTech) */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F8FAFC;
+  --surface-sidebar: #FFFFFF;
+  --surface-topbar: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-elevated: #F1F5F9;
+  --surface-input: #FFFFFF;
+  --surface-table-header: #F8FAFC;
+  --surface-hover: #F1F5F9;
+
+  --ink: #0F172A;
+  --ink-muted: #475569;
+  --ink-faint: #64748B;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
+
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-accent: #059669;
+  --primary-soft: #10B981;
+  --primary-tint: #ECFDF5;
+  --accent: #059669;
+  --accent-tint: #ECFDF5;
+  --accent-border: #A7F3D0;
+  --accent-glow: rgba(5, 150, 105, 0.10);
+  --on-primary: #FFFFFF;
+
+  --success: #059669;
+  --success-tint: #ECFDF5;
+  --warning: #D97706;
+  --warning-tint: #FFFBEB;
+  --danger: #DC2626;
+  --danger-tint: #FEF2F2;
+  --info: #0284C7;
+  --info-tint: #F0F9FF;
+
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.12);
+  --scrim: rgba(15, 23, 42, 0.48);
+}

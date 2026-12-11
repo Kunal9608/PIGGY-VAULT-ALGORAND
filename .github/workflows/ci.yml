@@ -1,0 +1,57 @@
+name: PIGGY VAULT V2 CI
+
+on:
+  push:
+    branches: [main, v2-enterprise]
+  pull_request:
+    branches: [main, v2-enterprise]
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: piggyvault_v2
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          pip install -r backend/requirements.txt
+          pip install playwright
+          playwright install chromium
+
+      - name: Lint with Ruff
+        run: ruff check backend blockchain scripts tests
+
+      - name: Verify Smart Contract Compilation
+        run: python blockchain/contracts/piggy_vault_v2.py
+
+      - name: Validate PostgreSQL Alembic DDL
+        run: cd backend && alembic upgrade head --sql > /dev/null
+
+      - name: Run Automated Test Suites
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+asyncpg://postgres:ci_postgres_password@localhost:5432/piggyvault_v2
+          REDIS_URL: redis://localhost:6379/0
+        run: pytest -v

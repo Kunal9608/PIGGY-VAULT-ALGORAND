@@ -1,0 +1,5 @@
+{% extends "base_email.html" %}
+{% block content %}
+<h2 style="margin:0 0 12px;font-size:20px;color:#DC2626;">Security Notice</h2>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#555E6F;">{{ message | default('A security-relevant event occurred on your account.') }}</p>
+{% endblock %}

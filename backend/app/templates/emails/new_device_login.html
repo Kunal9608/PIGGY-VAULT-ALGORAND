@@ -1,0 +1,5 @@
+{% extends "base_email.html" %}
+{% block content %}
+<h2 style="margin:0 0 12px;font-size:20px;color:#1F2430;">New Device Sign-In</h2>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#555E6F;">Your account signed in from a new session ({{ device_label | default('Browser session') }}). Any prior active device session was terminated.</p>
+{% endblock %}

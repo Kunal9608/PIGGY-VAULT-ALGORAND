@@ -1,0 +1,5 @@
+{% extends "base_email.html" %}
+{% block content %}
+<h2 style="margin:0 0 12px;font-size:20px;color:#DC2626;">Account Access Suspended</h2>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#555E6F;">Your platform access has been suspended ({{ reason | default('Compliance review') }}). Your non-custodial on-chain funds remain controlled solely by your wallet and the Algorand smart contract.</p>
+{% endblock %}

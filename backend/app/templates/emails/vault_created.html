@@ -1,0 +1,5 @@
+{% extends "base_email.html" %}
+{% block content %}
+<h2 style="margin:0 0 12px;font-size:20px;color:#1F2430;">Savings Vault Confirmed On-Chain</h2>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#555E6F;">Vault <strong>{{ vault_name }}</strong> is confirmed on Algorand (Tx: <code>{{ tx_id }}</code>). Target: {{ target_algo }} ALGO.</p>
+{% endblock %}

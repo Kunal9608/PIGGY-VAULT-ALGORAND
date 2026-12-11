@@ -1,0 +1,5 @@
+{% extends "base_email.html" %}
+{% block content %}
+<h2 style="margin:0 0 12px;font-size:20px;color:#059669;">Deposit Confirmed</h2>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#555E6F;">Deposit of <strong>{{ amount_algo }} ALGO</strong> into <strong>{{ vault_name }}</strong> was verified on round {{ confirmed_round }} (Tx: <code>{{ tx_id }}</code>).</p>
+{% endblock %}

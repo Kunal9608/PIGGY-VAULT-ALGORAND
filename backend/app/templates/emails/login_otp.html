@@ -1,0 +1,7 @@
+{% extends "base_email.html" %}
+{% block content %}
+<h2 style="margin:0 0 12px;font-size:20px;color:#1F2430;">Sign-In Verification Code</h2>
+<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#555E6F;">Use the 8-character single-use verification code below to sign in to your account. It expires in 5 minutes.</p>
+<div style="padding:16px;background:#F0F3F8;border:1px solid #D5DBE6;border-radius:8px;text-align:center;font-family:'Courier New',monospace;font-size:24px;font-weight:700;letter-spacing:4px;color:#1558C9;">{{ otp_code }}</div>
+<p style="margin:20px 0 0;font-size:12px;color:#7B8494;">If you did not request this login, someone may have entered your identifier. No access was granted.</p>
+{% endblock %}

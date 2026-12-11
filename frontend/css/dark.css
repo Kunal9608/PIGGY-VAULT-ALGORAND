@@ -1,0 +1,72 @@
+/* PIGGY VAULT V2.0 — Dark Theme Palette (Institutional Wealth & Savings FinTech) */
+[data-theme="dark"] {
+    color-scheme: dark;
+
+    /* Background & Surfaces */
+    --bg: #060913;
+    --surface-sidebar: #0A0F1D;
+    --surface-topbar: #0A0F1D;
+    --surface: #0E1526;
+    --surface-elevated: #162038;
+    --surface-input: #090E1B;
+    --surface-table-header: #111A2E;
+    --surface-hover: #1B2742;
+
+    /* Primary Brand - Emerald Wealth Growth */
+    --primary-action: #10B981;
+    --primary-action-hover: #059669;
+    --primary-action-active: #047857;
+    --on-primary: #04120D;
+
+    /* Accent Colors */
+    --accent: #34D399;
+    --accent-hover: #6EE7B7;
+    --accent-tint: rgba(16, 185, 129, 0.12);
+    --accent-border: rgba(52, 211, 153, 0.28);
+    --accent-glow: rgba(16, 185, 129, 0.16);
+
+    /* Semantic Aliases */
+    --primary: var(--primary-action);
+    --primary-hover: var(--primary-action-hover);
+    --primary-accent: var(--accent);
+    --primary-soft: var(--accent-hover);
+    --primary-tint: var(--accent-tint);
+
+    /* Typography */
+    --ink: #F8FAFC;
+    --ink-muted: #94A3B8;
+    --ink-faint: #64748B;
+    --ink-disabled: #475569;
+
+    /* Borders */
+    --border: #1E293B;
+    --border-strong: #334155;
+    --border-focus: #34D399;
+
+    /* Semantic Colors */
+    --success: #10B981;
+    --success-tint: #06281E;
+
+    --warning: #F59E0B;
+    --warning-tint: #2A1F0D;
+
+    --danger: #EF4444;
+    --danger-tint: #2C1215;
+
+    --info: #38BDF8;
+    --info-tint: #0C2438;
+
+    /* Chart Palette */
+    --chart-primary: #10B981;
+    --chart-secondary: #38BDF8;
+    --chart-tertiary: #818CF8;
+    --chart-success: #34D399;
+    --chart-warning: #F59E0B;
+    --chart-grid: #1E293B;
+
+    /* Shadows */
+    --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 10px 26px rgba(0, 0, 0, 0.50);
+    --shadow-lg: 0 20px 44px rgba(0, 0, 0, 0.62);
+    --scrim: rgba(6, 9, 19, 0.80);
+}

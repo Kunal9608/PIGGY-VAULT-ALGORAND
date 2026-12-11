@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ subject | default(app_name) }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F6FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1F2430;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4F6FA;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#FFFFFF;border:1px solid #E4E8F0;border-radius:10px;overflow:hidden;">
+          <tr>
+            <td style="padding:24px 32px;border-bottom:1px solid #E4E8F0;background-color:#FFFFFF;">
+              <span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;background-color:#1558C9;color:#FFFFFF;border-radius:6px;font-weight:700;font-size:14px;vertical-align:middle;">P</span>
+              <span style="font-size:16px;font-weight:700;color:#1F2430;margin-left:10px;vertical-align:middle;">{{ app_name | default('PIGGY VAULT') }}</span>
+              <span style="float:right;font-size:11px;color:#7B8494;line-height:28px;">Non-Custodial Algorand Savings</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              {% block content %}{% endblock %}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 32px;background-color:#F6F8FB;border-top:1px solid #E4E8F0;font-size:12px;color:#7B8494;line-height:1.5;">
+              This is an automated security and transaction notice from {{ app_name | default('PIGGY VAULT') }}.
+              We never ask for your wallet recovery phrase or private keys.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

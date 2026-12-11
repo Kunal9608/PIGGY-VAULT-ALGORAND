@@ -1,0 +1,28 @@
+[project]
+name = "piggy-vault"
+version = "2.0.0"
+description = "PIGGY VAULT V2.0 — Enterprise Non-Custodial Algorand Savings Platform"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "backend/tests", "blockchain/tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "unit: Pure unit tests with no external services",
+    "integration: Integration tests",
+    "security: Security, auth, encryption, and RBAC tests",
+    "financial: Financial invariant, ledger, and reconciliation tests",
+    "blockchain: Smart contract and Algorand integration tests",
+    "browser: Playwright end-to-end browser tests",
+    "performance: Throughput and latency benchmarks",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = ["blockchain/contracts/legacy", "frontend/vendor", ".venv", "venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E402", "E501"]
