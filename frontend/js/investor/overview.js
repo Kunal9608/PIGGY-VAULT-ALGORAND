@@ -4,6 +4,7 @@
 import { api } from "../api/client.js";
 import { store } from "../store/store.js";
 import { clear, el, fmtAlgo, fmtDate, fmtInr, renderPageSkeleton } from "../utils/dom.js";
+import { icon } from "../utils/icons.js";
 
 export async function render(container, { navigate }) {
   renderPageSkeleton(container, "dashboard");
@@ -26,8 +27,17 @@ export async function render(container, { navigate }) {
 
   clear(container);
 
+  const welcome = el("section", { class: "savings-welcome" }, [
+    el("div", {}, [
+      el("div", { class: "savings-eyebrow", text: "YOUR SAVINGS WORKSPACE" }),
+      el("h2", { text: "Make every goal count." }),
+      el("p", { text: "Build your reserve, follow your progress and unlock savings when your on-chain conditions are met." }),
+    ]),
+    el("button", { class: "btn btn-primary", type: "button", onclick: () => navigate("/investor/create-vault") }, [icon("plus", 16), "Create a vault"]),
+  ]);
+
   const kpis = el("div", { class: "kpi-grid" }, [
-    el("div", { class: "kpi-card" }, [
+    el("div", { class: "kpi-card savings-total" }, [
       el("div", { class: "kpi-label", text: "Total Saved (ALGO)" }),
       el("div", { class: "kpi-value tabular", text: fmtAlgo(summary.total_saved_microalgo) }),
       el("div", { class: "kpi-sub tabular", text: `Est. ${fmtInr(summary.total_saved_microalgo, priceInr)}` }),
@@ -63,7 +73,7 @@ export async function render(container, { navigate }) {
             "div",
             { style: "display:flex;flex-direction:column;gap:14px;" },
             vaults.slice(0, 4).map((v) => {
-              const pct = Math.min(100, Math.round((v.deposited_microalgo / v.target_microalgo) * 100));
+              const pct = v.target_microalgo > 0 ? Math.max(0, Math.min(100, Math.round((v.deposited_microalgo / v.target_microalgo) * 100))) : 0;
               return el("div", { style: "padding:12px;border:1px solid var(--border);border-radius:8px;" }, [
                 el("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;" }, [
                   el("strong", { text: v.name }),
@@ -107,6 +117,7 @@ export async function render(container, { navigate }) {
     ),
   ]);
 
+  container.appendChild(welcome);
   container.appendChild(kpis);
   container.appendChild(
     el("div", { class: "banner banner-info" }, [

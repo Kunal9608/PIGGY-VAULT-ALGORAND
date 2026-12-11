@@ -463,3 +463,20 @@
   height: 46px;
   border-radius: var(--radius-sm);
 }
+
+/* V3 savings workspace: consistent across light and dark palettes. */
+.savings-welcome {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  margin-bottom: 24px; padding: 24px; background: var(--surface);
+  border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: var(--radius-xl);
+}
+.savings-eyebrow { color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.savings-welcome h2 { font-family: var(--font-display); font-size: clamp(21px, 3vw, 30px); margin: 6px 0; }
+.savings-welcome p { color: var(--ink-muted); font-size: var(--text-sm); max-width: 56ch; }
+.savings-welcome .btn { flex-shrink: 0; }
+.savings-total { border-top: 2px solid var(--accent); }
+.savings-total .kpi-value { color: var(--accent); }
+@media (max-width: 640px) {
+  .savings-welcome { flex-direction: column; align-items: stretch; padding: 18px; gap: 16px; }
+}
