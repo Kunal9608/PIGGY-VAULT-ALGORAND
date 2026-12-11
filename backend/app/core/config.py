@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     DATABASE_POOL_TIMEOUT: int = 5
     DATABASE_POOL_RECYCLE: int = 300
     DATABASE_SSL_MODE: str = "prefer"
-    DATABASE_CONNECT_TIMEOUT: int = 5
+    DATABASE_CONNECT_TIMEOUT: int = 15
     DATABASE_COMMAND_TIMEOUT: int = 10
     DATABASE_POOL_PRE_PING: bool = True
     REDIS_SOCKET_TIMEOUT: float = 1.0

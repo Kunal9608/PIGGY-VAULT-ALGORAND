@@ -150,6 +150,7 @@ async def worker_loop(mode: str, stop_event: asyncio.Event) -> None:
                                for name, (fn, interval) in loops.items()
                                if mode in {"all", name}))
     finally:
+        await redis_manager.close()
         await worker_engine.dispose()
         logger.info("Worker stopped cleanly (%s)", mode, extra={"operation": "worker.stop"})
 

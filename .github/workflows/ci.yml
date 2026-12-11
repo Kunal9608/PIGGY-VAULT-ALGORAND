@@ -43,6 +43,9 @@ jobs:
       - name: Lint with Ruff
         run: ruff check backend blockchain scripts tests
 
+      - name: Verify worker imports and CLI startup
+        run: python backend/app/workers/runner.py --help
+
       - name: Verify Smart Contract Compilation
         run: python blockchain/contracts/piggy_vault_v2.py
 
