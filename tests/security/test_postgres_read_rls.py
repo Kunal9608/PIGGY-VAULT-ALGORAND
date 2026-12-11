@@ -8,6 +8,7 @@ from sqlalchemy import text
 from backend.app.database.connection import build_engine
 from backend.app.models.auth import User
 
+
 @pytest.mark.security
 @pytest.mark.skipif(os.getenv("RUN_POSTGRES_RLS_TEST") != "1", reason="Requires disposable migrated PostgreSQL")
 async def test_postgres_reader_has_only_own_rows():
