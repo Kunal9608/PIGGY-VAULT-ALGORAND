@@ -36,6 +36,8 @@ async def stream_events(
         last_event_id=last_id,
     )
 
+    # Streaming responses must not retain a checked-out DB connection.
+    await db.commit()
     user_key = str(auth.user.id)
     user_queue = await event_bus.subscribe(user_key)
     admin_queue = await event_bus.subscribe("channel:admin") if auth.is_admin else None

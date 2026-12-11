@@ -77,7 +77,7 @@ export async function render(root, { navigate }) {
             );
             currentIdentifier = val;
             currentChallengeId = res.challenge_id || null;
-            showToast("Verification code sent", "success", `Check ${val} for your 8-character OTP.`);
+            showToast("Verification requested", "success", "Check your registered email for the 8-character code.");
             renderOtpStep(res);
           } catch (err) {
             const msg = err.message || "Unable to send verification code.";

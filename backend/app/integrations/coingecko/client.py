@@ -26,64 +26,50 @@ class CoinGeckoPriceService:
             self._http = httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=1.5))
         return self._http
 
+    @staticmethod
+    def unavailable() -> dict:
+        return {"pair": "ALGO/INR", "price_inr": None, "provider": "coingecko",
+                "fetched_at": None, "is_stale": True, "unavailable": True,
+                "disclaimer": "INR conversion unavailable. Settlement remains in ALGO."}
+
     async def get_algo_inr_quote(self, db: AsyncSession) -> dict:
+        # Never contact the external price provider in an HTTP request or financial transaction.
         cached = await redis_manager.get_json("price:algo:inr")
-        if cached and not cached.get("is_stale"):
-            return cached
-
-        now = time.monotonic()
-        if now >= self._circuit_open_until:
-            live = await self._fetch_from_coingecko()
-            if live is not None:
-                fetched_at = datetime.now(timezone.utc)
-                quote = PriceQuote(
-                    pair="ALGO/INR",
-                    provider="coingecko",
-                    price_inr=live,
-                    fetched_at=fetched_at,
-                    is_stale=False,
-                )
-                db.add(quote)
-                await db.flush()
-                payload = {
-                    "pair": "ALGO/INR",
-                    "price_inr": str(live),
-                    "provider": "coingecko",
-                    "fetched_at": fetched_at.isoformat(),
-                    "is_stale": False,
-                    "unavailable": False,
-                    "disclaimer": "INR value is an indicative quote; blockchain settlement occurs strictly in ALGO.",
-                }
-                await redis_manager.set_json("price:algo:inr", payload, settings.PRICE_CACHE_TTL_SECONDS)
-                return payload
-
-        # Fallback to last known persisted quote within PRICE_MAX_STALE_SECONDS (never fabricate)
-        stmt = select(PriceQuote).where(PriceQuote.pair == "ALGO/INR").order_by(desc(PriceQuote.fetched_at)).limit(1)
-        last_quote = (await db.execute(stmt)).scalar_one_or_none()
-        if last_quote is not None:
-            age = (datetime.now(timezone.utc) - last_quote.fetched_at).total_seconds()
+        if cached:
+            if cached.get("unavailable"):
+                return cached
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(cached["fetched_at"])).total_seconds()
             if age <= settings.PRICE_MAX_STALE_SECONDS:
-                return {
-                    "pair": "ALGO/INR",
-                    "price_inr": str(last_quote.price_inr),
-                    "provider": last_quote.provider,
-                    "fetched_at": last_quote.fetched_at.isoformat(),
-                    "is_stale": True,
-                    "unavailable": False,
-                    "disclaimer": "Showing last verified quote (live feed temporarily delayed).",
-                }
+                return {**cached, "is_stale": age > settings.PRICE_CACHE_TTL_SECONDS}
+        stmt = select(PriceQuote).where(PriceQuote.pair == "ALGO/INR").order_by(desc(PriceQuote.fetched_at)).limit(1)
+        last = (await db.execute(stmt)).scalar_one_or_none()
+        if last is not None:
+            stamp = last.fetched_at
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - stamp).total_seconds()
+            if age <= settings.PRICE_MAX_STALE_SECONDS:
+                return {"pair": "ALGO/INR", "price_inr": str(last.price_inr), "provider": last.provider,
+                        "fetched_at": stamp.isoformat(), "is_stale": age > settings.PRICE_CACHE_TTL_SECONDS,
+                        "unavailable": False, "disclaimer": "Indicative quote; settlement in ALGO."}
+        return self.unavailable()
 
-        unavailable_payload = {
-            "pair": "ALGO/INR",
-            "price_inr": None,
-            "provider": "coingecko",
-            "fetched_at": None,
-            "is_stale": True,
-            "unavailable": True,
-            "disclaimer": "INR conversion temporarily unavailable. Blockchain operations remain available in ALGO.",
-        }
-        await redis_manager.set_json("price:algo:inr", unavailable_payload, 30)
-        return unavailable_payload
+    async def refresh(self, session_maker) -> None:
+        if time.monotonic() < self._circuit_open_until:
+            return
+        live = await self._fetch_from_coingecko()
+        if live is None:
+            return
+        stamp = datetime.now(timezone.utc)
+        async with session_maker() as db:
+            db.add(PriceQuote(pair="ALGO/INR", provider="coingecko", price_inr=live,
+                              fetched_at=stamp, is_stale=False))
+            await db.commit()
+        await redis_manager.set_json("price:algo:inr", {
+            "pair": "ALGO/INR", "price_inr": str(live), "provider": "coingecko",
+            "fetched_at": stamp.isoformat(), "is_stale": False, "unavailable": False,
+            "disclaimer": "Indicative quote; settlement in ALGO."
+        }, settings.PRICE_MAX_STALE_SECONDS)
 
     async def _fetch_from_coingecko(self) -> Optional[Decimal]:
         url = "https://api.coingecko.com/api/v3/simple/price"
@@ -102,7 +88,8 @@ class CoinGeckoPriceService:
                 self._trip_circuit(cooldown=30)
                 return None
             self._consecutive_failures = 0
-            return Decimal(str(raw_price))
+            price = Decimal(str(raw_price))
+            return price if price.is_finite() and price > 0 else None
         except Exception as exc:
             logger.warning("CoinGecko fetch failed: %s", type(exc).__name__, extra={"operation": "price.fetch"})
             self._trip_circuit(cooldown=30)

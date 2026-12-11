@@ -19,25 +19,42 @@ class RedisManager:
         self._memory_fallback: dict[str, tuple[Any, float]] = {}
         self._rate_fallback: dict[str, list[float]] = {}
         self._lock = asyncio.Lock()
+        self._connect_lock = asyncio.Lock()
 
     async def get_client(self) -> Optional[aioredis.Redis]:
         if self._client is not None:
             return self._client
         if not settings.REDIS_URL or time.monotonic() < self._retry_after:
             return None
-        try:
+        async with self._connect_lock:
+            if self._client is not None:
+                return self._client
+            if time.monotonic() < self._retry_after:
+                return None
             client = aioredis.from_url(
                 settings.REDIS_URL,
                 socket_connect_timeout=min(settings.REDIS_CONNECT_TIMEOUT, 1),
+                socket_timeout=settings.REDIS_SOCKET_TIMEOUT,
+                max_connections=settings.REDIS_MAX_CONNECTIONS,
+                retry_on_timeout=False,
                 decode_responses=True,
             )
-            await client.ping()
-            self._client = client
-            return self._client
-        except Exception:
-            self._retry_after = time.monotonic() + 30.0
-            logger.warning("Redis unavailable; using bounded local fallback", extra={"operation": "redis.connect"})
-            return None
+            try:
+                await asyncio.wait_for(client.ping(), timeout=2)
+                self._client = client
+                return client
+            except Exception:
+                await client.aclose()
+                self._retry_after = time.monotonic() + 30
+                logger.warning("Redis unavailable; reconnect cooldown active", extra={"operation": "redis.connect"})
+                return None
+
+    async def _disconnect(self, client: aioredis.Redis) -> None:
+        async with self._connect_lock:
+            if self._client is client:
+                self._client = None
+                self._retry_after = time.monotonic() + 30
+                await client.aclose()
 
     def _prefixed(self, key: str) -> str:
         return f"{settings.REDIS_KEY_PREFIX}:{key}"
@@ -49,7 +66,7 @@ class RedisManager:
         try:
             return bool(await client.ping())
         except Exception:
-            self._client = None
+            await self._disconnect(client)
             return False
 
     async def get_json(self, key: str) -> Optional[Any]:
@@ -60,7 +77,7 @@ class RedisManager:
                 raw = await client.get(full_key)
                 return json.loads(raw) if raw else None
             except Exception:
-                self._client = None
+                await self._disconnect(client)
         async with self._lock:
             item = self._memory_fallback.get(full_key)
             if not item:
@@ -79,7 +96,7 @@ class RedisManager:
                 await client.set(full_key, json.dumps(value, default=str), ex=ttl_seconds)
                 return
             except Exception:
-                self._client = None
+                await self._disconnect(client)
         async with self._lock:
             if len(self._memory_fallback) > 2000:
                 self._memory_fallback.clear()
@@ -102,9 +119,13 @@ class RedisManager:
                     return False, window_seconds
                 return True, 0
             except Exception:
-                self._client = None
+                await self._disconnect(client)
 
         async with self._lock:
+            if len(self._rate_fallback) >= 10000 and full_key not in self._rate_fallback:
+                self._rate_fallback = {k: v for k, v in self._rate_fallback.items() if v and v[-1] > now - 3600}
+                if len(self._rate_fallback) >= 10000:
+                    return False, window_seconds
             entries = [t for t in self._rate_fallback.get(full_key, []) if t > now - window_seconds]
             if len(entries) >= limit:
                 self._rate_fallback[full_key] = entries
@@ -119,7 +140,7 @@ class RedisManager:
             try:
                 await client.publish(self._prefixed(f"events:{channel}"), json.dumps(payload, default=str))
             except Exception:
-                self._client = None
+                await self._disconnect(client)
 
 
 redis_manager = RedisManager()

@@ -3,27 +3,27 @@
     color-scheme: dark;
 
     /* Background & Surfaces */
-    --bg: #060913;
-    --surface-sidebar: #0A0F1D;
-    --surface-topbar: #0A0F1D;
-    --surface: #0E1526;
-    --surface-elevated: #162038;
-    --surface-input: #090E1B;
-    --surface-table-header: #111A2E;
-    --surface-hover: #1B2742;
+    --bg: #08090B;
+    --surface-sidebar: #0D1017;
+    --surface-topbar: #0D1017;
+    --surface: #11151F;
+    --surface-elevated: #181D2B;
+    --surface-input: #0B0E14;
+    --surface-table-header: #141925;
+    --surface-hover: #1D2332;
 
-    /* Primary Brand - Emerald Wealth Growth */
-    --primary-action: #10B981;
-    --primary-action-hover: #059669;
-    --primary-action-active: #047857;
-    --on-primary: #04120D;
+    /* Primary Brand - Midnight Magenta */
+    --primary-action: #A000A8;
+    --primary-action-hover: #BD10C6;
+    --primary-action-active: #85008C;
+    --on-primary: #FFFFFF;
 
     /* Accent Colors */
-    --accent: #34D399;
-    --accent-hover: #6EE7B7;
-    --accent-tint: rgba(16, 185, 129, 0.12);
-    --accent-border: rgba(52, 211, 153, 0.28);
-    --accent-glow: rgba(16, 185, 129, 0.16);
+    --accent: #DF66E6;
+    --accent-hover: #EC8AF2;
+    --accent-tint: #25102B;
+    --accent-border: #59215F;
+    --accent-glow: rgba(160, 0, 168, 0.18);
 
     /* Semantic Aliases */
     --primary: var(--primary-action);
@@ -34,14 +34,14 @@
 
     /* Typography */
     --ink: #F8FAFC;
-    --ink-muted: #94A3B8;
-    --ink-faint: #64748B;
+    --ink-muted: #B6C0D2;
+    --ink-faint: #7E899E;
     --ink-disabled: #475569;
 
     /* Borders */
-    --border: #1E293B;
-    --border-strong: #334155;
-    --border-focus: #34D399;
+    --border: #202738;
+    --border-strong: #303747;
+    --border-focus: #DF66E6;
 
     /* Semantic Colors */
     --success: #10B981;
@@ -53,16 +53,16 @@
     --danger: #EF4444;
     --danger-tint: #2C1215;
 
-    --info: #38BDF8;
+    --info: #60A5FA;
     --info-tint: #0C2438;
 
     /* Chart Palette */
-    --chart-primary: #10B981;
-    --chart-secondary: #38BDF8;
-    --chart-tertiary: #818CF8;
+    --chart-primary: #DF66E6;
+    --chart-secondary: #60A5FA;
+    --chart-tertiary: #8B5CF6;
     --chart-success: #34D399;
     --chart-warning: #F59E0B;
-    --chart-grid: #1E293B;
+    --chart-grid: #202738;
 
     /* Shadows */
     --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);

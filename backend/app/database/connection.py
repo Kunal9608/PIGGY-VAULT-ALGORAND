@@ -13,7 +13,7 @@ def _prepare_asyncpg_url_and_connect_args(url: str) -> tuple[str, dict]:
     """Strip libpq-only query params (sslmode, channel_binding) for asyncpg."""
     parsed = urlsplit(url)
     query = dict(parse_qsl(parsed.query, keep_blank_values=True))
-    connect_args: dict = {"timeout": 15}
+    connect_args: dict = {"timeout": settings.DATABASE_CONNECT_TIMEOUT, "command_timeout": settings.DATABASE_COMMAND_TIMEOUT}
 
     if "-pooler." in parsed.netloc or ".pooler." in parsed.netloc or parsed.port == 6543:
         connect_args["statement_cache_size"] = 0
@@ -42,7 +42,7 @@ def build_engine(database_url: str | None = None) -> AsyncEngine:
     url = database_url or settings.DATABASE_URL
     kwargs: dict = {
         "echo": settings.APP_DEBUG,
-        "pool_pre_ping": False,
+        "pool_pre_ping": settings.DATABASE_POOL_PRE_PING,
     }
     if url.startswith("postgresql+asyncpg"):
         url, connect_args = _prepare_asyncpg_url_and_connect_args(url)
@@ -55,6 +55,7 @@ def build_engine(database_url: str | None = None) -> AsyncEngine:
                 "max_overflow": settings.DATABASE_MAX_OVERFLOW,
                 "pool_timeout": settings.DATABASE_POOL_TIMEOUT,
                 "pool_recycle": settings.DATABASE_POOL_RECYCLE,
+                "pool_use_lifo": True,
             }
         )
     return create_async_engine(url, **kwargs)
