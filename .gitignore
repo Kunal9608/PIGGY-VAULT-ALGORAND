@@ -25,6 +25,15 @@ env/
 *.sqlite3
 backups/
 *.sql.gz
+*.log
+logs/
+
+# Test & build artifacts
+playwright-report/
+test-results/
+.playwright/
+dist/
+build/
 
 # Node / obsolete
 node_modules/
@@ -33,5 +42,7 @@ npm-debug.log*
 # Editor / OS
 .vscode/
 .idea/
+*.swp
+*.swo
 .DS_Store
 Thumbs.db

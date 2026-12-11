@@ -1,6 +1,6 @@
 # PIGGY VAULT V2.0 — Enterprise Non-Custodial Algorand Savings Platform
 
-**Release:** `2.0.0` | **Architecture:** FastAPI + PostgreSQL + Redis + Native ES Modules + PyTeal V2
+**Release:** `2.0.0` | **Architecture:** FastAPI + PostgreSQL (Neon / Supabase) + Redis + Native ES Modules + PyTeal V2
 
 PIGGY VAULT is a non-custodial blockchain savings SaaS platform where user funds are enforced by an immutable Algorand smart contract (Box Storage) and unlocked strictly when the on-chain ALGO target or deadline timestamp is reached.
 
@@ -8,15 +8,15 @@ PIGGY VAULT is a non-custodial blockchain savings SaaS platform where user funds
 
 ## Core Architecture
 
-- **Frontend (`frontend/`)**: Native HTML5, CSS3 design tokens (Light / Dark / System themes), Vanilla JS ES Modules, History API SPA router, Server-Sent Events (SSE), locally hosted browser bundles (`frontend/vendor/`). **Zero Vite, zero Node.js runtime, zero frontend build step.**
-- **Backend (`backend/`)**: Python 3.11 + FastAPI + Uvicorn + Async SQLAlchemy 2.x + Pydantic Settings + Structured JSON Logging. Serves both `/api/v1/*` and the frontend under a single origin.
+- **Frontend (`frontend/`)**: Native HTML5, CSS3 design tokens (Enterprise Dark UI), Vanilla JS ES Modules, History API SPA router, Server-Sent Events (SSE), and locally hosted browser bundles (`frontend/vendor/`). **Zero Vite, zero Node.js runtime, zero frontend build step.**
+- **Backend (`backend/`)**: Python 3.11 + FastAPI + Uvicorn + Async SQLAlchemy 2.x (with PgBouncer transaction-pool compatibility for Supabase/Neon) + Pydantic Settings + Structured/Compact Logging. Serves both `/api/v1/*` and the frontend under a single origin.
 - **Database (`backend/alembic/`)**: PostgreSQL 16/18 with 29 normalized tables, exact integer `microALGO` accounting (`1 ALGO = 1,000,000 microALGO`), balanced double-entry ledger, and Alembic migrations.
 - **Blockchain (`blockchain/`)**: Hardened TEAL v8 smart contract (`piggy_vault_v2.py`), ARC-60/SIWA wallet ownership verification, independent transaction confirmation, and reconciliation engine. Legacy App ID `757858796` is preserved read-only.
-- **Messaging & Workers (`backend/app/workers/`)**: Redis caching/rate-limiting + Brevo Transactional Email API priority queue (`P0`–`P3`) + background reconciliation and maintenance workers.
+- **Messaging & Workers (`backend/app/workers/`)**: Redis caching/rate-limiting (with bounded local fallback) + Brevo Transactional Email API (`P0`–`P3` priority queue with HTML + plain-text MIME) + consolidated `--mode all` background worker.
 
 ---
 
-## Quick Start (Local Development)
+## Quick Start (No Docker — Single Command)
 
 1. **Install Python dependencies:**
    ```powershell
@@ -28,44 +28,35 @@ PIGGY VAULT is a non-custodial blockchain savings SaaS platform where user funds
    copy .env.example .env
    python scripts/generate_secrets.py --write-env
    ```
-   Update `DATABASE_URL`, `REDIS_URL` (optional in dev), and `BREVO_API_KEY` in the single root `.env` file.
+   Update `DATABASE_URL` (PostgreSQL / Neon / Supabase), `REDIS_URL` (optional in dev), and `BREVO_API_KEY` / `BREVO_SENDER_EMAIL` in the root `.env` file.
 
-3. **Run PostgreSQL migrations:**
+3. **Run everything with one command:**
    ```powershell
-   cd backend
-   alembic upgrade head
-   cd ..
+   python main.py
    ```
-
-4. **Bootstrap an initial Admin user (optional):**
-   ```powershell
-   python scripts/bootstrap_admin.py --email admin@example.com --username platform_admin
-   ```
-
-5. **Run Application & Workers:**
-   ```powershell
-   uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
-   python backend/app/workers/runner.py --mode all
-   ```
-   Open `http://localhost:8000` in your browser.
+   `main.py` verifies PostgreSQL, applies Alembic migrations, bootstraps the optional admin user, starts background workers, prints live Database/Redis/Brevo/Algorand status alerts, and prints the live URLs (`http://localhost:8000`, `/login`, `/register`, `/api/docs`).
 
 ---
 
 ## Docker Compose Deployment
 
+Runs Redis, database migrations (`migrate`), FastAPI (`web`), and consolidated background workers (`worker --mode all`) against your external PostgreSQL (`DATABASE_URL` in `.env`):
+
 ```bash
 cp .env.example .env
 python scripts/generate_secrets.py --write-env
-docker compose up --build
+docker compose up --build --force-recreate
 ```
+
+Both `web` and `worker` print real-time **Database**, **Redis**, **Brevo**, and **Algorand** connectivity status alerts on startup.
 
 ---
 
 ## Testing & Preflight
 
 ```powershell
-ruff check backend blockchain scripts tests
-pytest -v
+ruff check main.py backend blockchain scripts tests
+pytest tests/unit/ tests/security/ -v
 python scripts/production_preflight.py
 ```
 
