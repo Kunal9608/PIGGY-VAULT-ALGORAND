@@ -1,9 +1,12 @@
 """Async PostgreSQL engine and connection pooling."""
 from __future__ import annotations
 
+import logging
+import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.app.core.config import settings
@@ -58,7 +61,30 @@ def build_engine(database_url: str | None = None) -> AsyncEngine:
                 "pool_use_lifo": True,
             }
         )
-    return create_async_engine(url, **kwargs)
+    engine = create_async_engine(url, **kwargs)
+    log = logging.getLogger("piggy.db")
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def start_query(conn, cursor, statement, parameters, context, executemany):
+        context._piggy_start = time.perf_counter()
+
+    @event.listens_for(engine.sync_engine, "after_cursor_execute")
+    def finish_query(conn, cursor, statement, parameters, context, executemany):
+        elapsed = time.perf_counter() - context._piggy_start
+        if elapsed > 0.5:
+            log.warning("Slow DB statement: %.0fms", elapsed * 1000)
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def checkout(connection, record, proxy):
+        record.info["piggy_checkout"] = time.perf_counter()
+
+    @event.listens_for(engine.sync_engine, "checkin")
+    def checkin(connection, record):
+        start = record.info.pop("piggy_checkout", None)
+        if start is not None and time.perf_counter() - start > 2:
+            log.warning("Long DB connection hold: %.0fms", (time.perf_counter() - start) * 1000)
+
+    return engine
 
 
 engine: AsyncEngine = build_engine()

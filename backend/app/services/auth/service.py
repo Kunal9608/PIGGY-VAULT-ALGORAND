@@ -564,9 +564,15 @@ async def validate_active_session(
     if not raw_token:
         raise AuthenticationError("Session token missing.")
     digest = compute_session_digest(raw_token)
-    sess = (await db.execute(select(AuthSession).where(AuthSession.token_digest == digest))).scalar_one_or_none()
-    if sess is None:
+    rows = (await db.execute(select(AuthSession, User, Role.name)
+        .join(User, User.id == AuthSession.user_id)
+        .outerjoin(UserRoleAssignment, UserRoleAssignment.user_id == User.id)
+        .outerjoin(Role, Role.id == UserRoleAssignment.role_id)
+        .where(AuthSession.token_digest == digest))).all()
+    if not rows:
         raise AuthenticationError("Invalid session.")
+    sess, user, _ = rows[0]
+    roles = [row[2] for row in rows if row[2] is not None]
 
     now = datetime.now(timezone.utc)
     if sess.revoked_at is not None:
@@ -582,8 +588,7 @@ async def validate_active_session(
         await db.flush()
         raise AuthenticationError("Session reached maximum lifetime.", code="SESSION_ABSOLUTE_EXPIRED")
 
-    user = (await db.execute(select(User).where(User.id == sess.user_id))).scalar_one_or_none()
-    if user is None or user.status != AccountStatus.ACTIVE.value:
+    if user.status != AccountStatus.ACTIVE.value:
         raise ForbiddenError("Account is not active.", code="ACCOUNT_SUSPENDED")
 
     # Background polling / SSE heartbeats MUST NOT extend inactivity expiration
@@ -594,7 +599,6 @@ async def validate_active_session(
             sess.idle_expires_at = now + timedelta(seconds=settings.SESSION_IDLE_TIMEOUT_SECONDS)
             await db.flush()
 
-    roles = await get_user_roles(db, user.id)
     return sess, user, roles
 
 

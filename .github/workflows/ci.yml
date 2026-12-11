@@ -61,4 +61,6 @@ jobs:
           APP_ENV: test
           DATABASE_URL: postgresql+asyncpg://postgres:ci_postgres_password@localhost:5432/piggyvault_v2
           REDIS_URL: redis://localhost:6379/0
+          DATABASE_SSL_MODE: disable
+          RUN_POSTGRES_RLS_TEST: '1'
         run: pytest -v

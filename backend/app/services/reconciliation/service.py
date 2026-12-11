@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
 from backend.app.core.constants import TxStatus, VaultStatus
+from backend.app.core.exceptions import ValidationError
 from backend.app.events.bus import event_bus
 from backend.app.integrations.algorand.client import algorand_client
 from backend.app.models.blockchain_ops import (
@@ -18,7 +19,7 @@ from backend.app.models.blockchain_ops import (
 )
 from backend.app.models.financial import FinancialTransaction, TransactionIntent
 from backend.app.models.wallet_vault import Vault
-from backend.app.services.blockchain.tx_engine import apply_confirmed_transaction
+from backend.app.services.blockchain.tx_engine import apply_confirmed_transaction, verify_indexer_confirmation
 
 
 async def run_reconciliation(db: AsyncSession, *, app_id: Optional[int] = None) -> ReconciliationRun:
@@ -45,21 +46,35 @@ async def run_reconciliation(db: AsyncSession, *, app_id: Optional[int] = None) 
         )
     ).scalars().all()
 
+    intent_ids = {ptx.intent_id for ptx in pending_txs if ptx.intent_id}
+    intents = {i.id: i for i in (await db.scalars(select(TransactionIntent).where(
+        TransactionIntent.id.in_(intent_ids)
+    ))).all()} if intent_ids else {}
     for ptx in pending_txs:
         run.checked_transactions += 1
         if not ptx.tx_id:
             continue
         chain_tx = await algorand_client.get_indexer_transaction(ptx.tx_id)
         if chain_tx and chain_tx.get("confirmed-round", 0) > 0:
-            intent = None
-            if ptx.intent_id:
-                intent = (await db.execute(select(TransactionIntent).where(TransactionIntent.id == ptx.intent_id))).scalar_one_or_none()
-            await apply_confirmed_transaction(
-                db,
-                fin_tx=ptx,
-                intent=intent,
-                confirmed_round=int(chain_tx["confirmed-round"]),
-            )
+            intent = intents.get(ptx.intent_id)
+            try:
+                if intent is None or intent.user_id != ptx.user_id or intent.vault_id != ptx.vault_id:
+                    raise ValidationError("Missing or mismatched intent.")
+                confirmed_round = verify_indexer_confirmation(intent, ptx.tx_id, chain_tx)
+            except ValidationError:
+                findings.append(ReconciliationFinding(run_id=run.id, vault_id=ptx.vault_id,
+                    severity="critical", finding_type="unverified_transaction_intent",
+                    description="Transaction confirmation rejected: stored intent mismatch."))
+                continue
+            # Serialize settlement against the HTTP confirmation handler.
+            await db.execute(select(TransactionIntent.id).where(TransactionIntent.id == intent.id).with_for_update())
+            await db.refresh(ptx)
+            already = await db.scalar(select(FinancialTransaction.id).where(
+                FinancialTransaction.intent_id == intent.id,
+                FinancialTransaction.status == TxStatus.CONFIRMED.value,
+            ).limit(1))
+            if already is None:
+                await apply_confirmed_transaction(db, fin_tx=ptx, intent=intent, confirmed_round=confirmed_round)
 
     # 2. Flag legacy unverified records or mismatches against on-chain boxes
     vaults = (

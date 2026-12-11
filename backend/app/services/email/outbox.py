@@ -18,8 +18,8 @@ from backend.app.core.encryption import (
     encrypt_otp_outbox_payload,
 )
 from backend.app.integrations.brevo.client import brevo_client
-from backend.app.models.comms_audit import EmailOutbox
 from backend.app.models.auth import AuthChallenge
+from backend.app.models.comms_audit import EmailOutbox
 
 
 async def enqueue_email(
