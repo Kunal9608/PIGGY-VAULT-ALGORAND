@@ -7,6 +7,7 @@ import socket
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
@@ -100,7 +101,8 @@ def test_frontend_loads_without_vite_and_completes_passwordless_flow(session_fac
 
                 # Wait for 8-character OTP grid
                 page.wait_for_selector(".otp-cell", timeout=10000)
-                otp = asyncio.run(read_queued_otp())
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    otp = executor.submit(lambda: asyncio.run(read_queued_otp())).result(timeout=10)
                 cells = page.locator(".otp-cell")
                 assert cells.count() == 8
                 for idx, ch in enumerate(otp):

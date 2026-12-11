@@ -73,7 +73,10 @@ async def lifespan(app: FastAPI):
     if not settings.is_production:
         startup_lines.append(f"  API Docs       : {base_url}/api/docs")
     print(f"\n=== {settings.APP_NAME} v{settings.APP_VERSION} ({settings.APP_ENV}) Startup Status ===\n" + "\n".join(startup_lines) + "\n", flush=True)
-    yield
+    try:
+        yield
+    finally:
+        await redis_manager.close()
     logger.info("Shutting down %s", settings.APP_NAME, extra={"operation": "app.shutdown"})
 
 

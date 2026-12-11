@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from contextlib import suppress
 from typing import Any, Optional
 
 import redis.asyncio as aioredis
@@ -44,7 +45,8 @@ class RedisManager:
                 self._client = client
                 return client
             except Exception:
-                await client.aclose()
+                with suppress(Exception):
+                    await client.aclose()
                 self._retry_after = time.monotonic() + 30
                 logger.warning("Redis unavailable; reconnect cooldown active", extra={"operation": "redis.connect"})
                 return None
@@ -54,6 +56,15 @@ class RedisManager:
             if self._client is client:
                 self._client = None
                 self._retry_after = time.monotonic() + 30
+                with suppress(Exception):
+                    await client.aclose()
+
+    async def close(self) -> None:
+        client = self._client
+        self._client = None
+        self._retry_after = 0.0
+        if client is not None:
+            with suppress(Exception):
                 await client.aclose()
 
     def _prefixed(self, key: str) -> str:
