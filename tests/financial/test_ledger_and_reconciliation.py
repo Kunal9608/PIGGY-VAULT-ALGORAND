@@ -16,7 +16,11 @@ from backend.app.integrations.algorand.client import algorand_client
 from backend.app.models.auth import User
 from backend.app.models.financial import FinancialTransaction, LedgerEntry, TransactionIntent
 from backend.app.models.wallet_vault import Vault
-from backend.app.services.blockchain.tx_engine import apply_confirmed_transaction, validate_intent_tx_id, verify_indexer_confirmation
+from backend.app.services.blockchain.tx_engine import (
+    apply_confirmed_transaction,
+    validate_intent_tx_id,
+    verify_indexer_confirmation,
+)
 from backend.app.services.reconciliation.service import run_reconciliation
 from scripts.migrate_legacy_data import map_legacy_goal_row
 
