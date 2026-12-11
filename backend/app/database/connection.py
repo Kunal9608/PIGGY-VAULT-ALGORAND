@@ -1,9 +1,12 @@
 """Async PostgreSQL engine and connection pooling."""
 from __future__ import annotations
 
+import logging
+import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.app.core.config import settings
@@ -13,7 +16,7 @@ def _prepare_asyncpg_url_and_connect_args(url: str) -> tuple[str, dict]:
     """Strip libpq-only query params (sslmode, channel_binding) for asyncpg."""
     parsed = urlsplit(url)
     query = dict(parse_qsl(parsed.query, keep_blank_values=True))
-    connect_args: dict = {"timeout": 15}
+    connect_args: dict = {"timeout": settings.DATABASE_CONNECT_TIMEOUT, "command_timeout": settings.DATABASE_COMMAND_TIMEOUT}
 
     if "-pooler." in parsed.netloc or ".pooler." in parsed.netloc or parsed.port == 6543:
         connect_args["statement_cache_size"] = 0
@@ -42,7 +45,7 @@ def build_engine(database_url: str | None = None) -> AsyncEngine:
     url = database_url or settings.DATABASE_URL
     kwargs: dict = {
         "echo": settings.APP_DEBUG,
-        "pool_pre_ping": False,
+        "pool_pre_ping": settings.DATABASE_POOL_PRE_PING,
     }
     if url.startswith("postgresql+asyncpg"):
         url, connect_args = _prepare_asyncpg_url_and_connect_args(url)
@@ -55,9 +58,33 @@ def build_engine(database_url: str | None = None) -> AsyncEngine:
                 "max_overflow": settings.DATABASE_MAX_OVERFLOW,
                 "pool_timeout": settings.DATABASE_POOL_TIMEOUT,
                 "pool_recycle": settings.DATABASE_POOL_RECYCLE,
+                "pool_use_lifo": True,
             }
         )
-    return create_async_engine(url, **kwargs)
+    engine = create_async_engine(url, **kwargs)
+    log = logging.getLogger("piggy.db")
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def start_query(conn, cursor, statement, parameters, context, executemany):
+        context._piggy_start = time.perf_counter()
+
+    @event.listens_for(engine.sync_engine, "after_cursor_execute")
+    def finish_query(conn, cursor, statement, parameters, context, executemany):
+        elapsed = time.perf_counter() - context._piggy_start
+        if elapsed > 0.5:
+            log.warning("Slow DB statement: %.0fms", elapsed * 1000)
+
+    @event.listens_for(engine.sync_engine, "checkout")
+    def checkout(connection, record, proxy):
+        record.info["piggy_checkout"] = time.perf_counter()
+
+    @event.listens_for(engine.sync_engine, "checkin")
+    def checkin(connection, record):
+        start = record.info.pop("piggy_checkout", None)
+        if start is not None and time.perf_counter() - start > 2:
+            log.warning("Long DB connection hold: %.0fms", (time.perf_counter() - start) * 1000)
+
+    return engine
 
 
 engine: AsyncEngine = build_engine()

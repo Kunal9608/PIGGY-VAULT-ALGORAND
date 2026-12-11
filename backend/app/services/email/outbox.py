@@ -18,6 +18,7 @@ from backend.app.core.encryption import (
     encrypt_otp_outbox_payload,
 )
 from backend.app.integrations.brevo.client import brevo_client
+from backend.app.models.auth import AuthChallenge
 from backend.app.models.comms_audit import EmailOutbox
 
 
@@ -68,6 +69,14 @@ async def dispatch_outbox_item(db: AsyncSession, item: EmailOutbox) -> bool:
         item.last_error = "Expired before dispatch."
         await db.flush()
         return False
+
+    if item.priority == int(EmailPriority.CRITICAL_OTP) and item.dedup_key and item.dedup_key.startswith("otp:"):
+        challenge = await db.get(AuthChallenge, uuid.UUID(item.dedup_key[4:]))
+        if challenge is None or challenge.invalidated_at is not None or challenge.consumed_at is not None:
+            item.status = OutboxStatus.CANCELLED.value
+            item.payload_encrypted = None
+            await db.flush()
+            return False
 
     to_email = decrypt_field(item.recipient_email_encrypted, aad=str(item.id)) or ""
     raw_payload = decrypt_field(item.payload_encrypted, aad=str(item.id)) if item.payload_encrypted else "{}"

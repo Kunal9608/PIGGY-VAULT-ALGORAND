@@ -1,0 +1,7 @@
+# V3 focused hardening patch
+
+This change addresses inline OTP delivery, rejected-attempt rollback, OTP lock order and purpose binding, basic OTP request limits, database and Redis deadlines, price refresh isolation, worker scheduling, reminder N+1 queries, SSE connection release, public-table RLS and hot-path indexes, dark palette and Render blueprint removal.
+
+Release gate remains pending: real PostgreSQL/Supabase migration, tenant read-role RLS verification, Brevo delivery, actual login and wallet end-to-end tests, query-plan analysis, complete financial worker lease redesign, full browser regression, and performance benchmarks must be verified before declaring production readiness. RLS denies direct public access. Investor GET endpoints switch to a transaction-local non-owner reader role with tenant-specific policies. Privileged financial writes and system operations still use owner credentials with application authorization; a separate scoped write-role rollout remains pending. Never run this migration blindly against a shared production database. No live deployment or financial transaction is authorized by this patch.
+
+Additional work: exact unsigned transaction ID validation for confirmations, reconciliation intent checks, database-level investor read scope, connection timing instrumentation, session query consolidation, aggregate dashboard queries, and real PostgreSQL migration/RLS CI test. New vault creation fails closed without a configured V2 app ID.

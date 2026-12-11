@@ -38,32 +38,19 @@ router = APIRouter(tags=["admin"])
 
 @router.get("/admin/overview")
 async def admin_overview(auth: AuthContext = Depends(require_admin), db: AsyncSession = Depends(get_db)) -> dict:
-    total_users = (await db.execute(select(func.count(User.id)))).scalar_one()
-    active_users = (await db.execute(select(func.count(User.id)).where(User.status == AccountStatus.ACTIVE.value))).scalar_one()
-    linked_wallets = (await db.execute(select(func.count(WalletAccount.id)).where(WalletAccount.status == "verified"))).scalar_one()
-    active_vaults = (await db.execute(select(func.count(Vault.id)).where(Vault.status != "withdrawn"))).scalar_one()
-    confirmed_deposits = (
-        await db.execute(
-            select(func.count(FinancialTransaction.id)).where(
-                FinancialTransaction.tx_type == "deposit",
-                FinancialTransaction.status == "confirmed",
-            )
-        )
-    ).scalar_one()
-    confirmed_withdrawals = (
-        await db.execute(
-            select(func.count(FinancialTransaction.id)).where(
-                FinancialTransaction.tx_type == "withdraw",
-                FinancialTransaction.status == "confirmed",
-            )
-        )
-    ).scalar_one()
-    pending_txs = (
-        await db.execute(select(func.count(FinancialTransaction.id)).where(FinancialTransaction.status.in_(["pending", "submitted"])))
-    ).scalar_one()
-    open_findings = (
-        await db.execute(select(func.count(ReconciliationFinding.id)).where(ReconciliationFinding.resolution_status == "open"))
-    ).scalar_one()
+    total_users, active_users = (await db.execute(select(
+        func.count(User.id), func.count(User.id).filter(User.status == AccountStatus.ACTIVE.value)
+    ))).one()
+    linked_wallets, active_vaults, open_findings = (await db.execute(select(
+        select(func.count(WalletAccount.id)).where(WalletAccount.status == "verified").scalar_subquery(),
+        select(func.count(Vault.id)).where(Vault.status != "withdrawn").scalar_subquery(),
+        select(func.count(ReconciliationFinding.id)).where(ReconciliationFinding.resolution_status == "open").scalar_subquery(),
+    ))).one()
+    confirmed_deposits, confirmed_withdrawals, pending_txs = (await db.execute(select(
+        func.count(FinancialTransaction.id).filter(FinancialTransaction.tx_type == "deposit", FinancialTransaction.status == "confirmed"),
+        func.count(FinancialTransaction.id).filter(FinancialTransaction.tx_type == "withdraw", FinancialTransaction.status == "confirmed"),
+        func.count(FinancialTransaction.id).filter(FinancialTransaction.status.in_(["pending", "submitted"])),
+    ))).one()
 
     return {
         "total_users": int(total_users or 0),

@@ -44,11 +44,16 @@ class Settings(BaseSettings):
 
     # DATABASE
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/piggyvault_v2"
-    DATABASE_POOL_SIZE: int = 10
-    DATABASE_MAX_OVERFLOW: int = 5
-    DATABASE_POOL_TIMEOUT: int = 30
+    DATABASE_POOL_SIZE: int = 3
+    DATABASE_MAX_OVERFLOW: int = 1
+    DATABASE_POOL_TIMEOUT: int = 5
     DATABASE_POOL_RECYCLE: int = 300
     DATABASE_SSL_MODE: str = "prefer"
+    DATABASE_CONNECT_TIMEOUT: int = 5
+    DATABASE_COMMAND_TIMEOUT: int = 10
+    DATABASE_POOL_PRE_PING: bool = True
+    REDIS_SOCKET_TIMEOUT: float = 1.0
+    REDIS_MAX_CONNECTIONS: int = 32
 
     # REDIS
     REDIS_URL: str = "redis://localhost:6379/0"

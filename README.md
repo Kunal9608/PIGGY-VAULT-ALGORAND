@@ -106,7 +106,6 @@ PIGGY-VAULT-ALGORAND/
 ├── main.py                     # Single-command local launcher (API + workers + migrations)
 ├── docker-compose.yml          # Redis + migrate + web + consolidated worker
 ├── Dockerfile                  # Python 3.11 slim production container
-├── render.yaml                 # Render Blueprint (web, worker, Redis, Postgres)
 ├── backend/
 │   ├── alembic/                # Database migrations (29-table V2 schema)
 │   ├── app/

@@ -1,19 +1,24 @@
 """Playwright Browser E2E Regression Tests (Single-Origin FastAPI, Zero Vite)."""
 from __future__ import annotations
 
-import re
+import asyncio
+import json
 import socket
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
 import uvicorn
 from playwright.sync_api import sync_playwright
+from sqlalchemy import select
 
+from backend.app.core.encryption import decrypt_field, decrypt_otp_outbox_payload
 from backend.app.database.session import get_db
 from backend.app.main import app
+from backend.app.models.comms_audit import EmailOutbox
 
 
 def _free_port() -> int:
@@ -35,13 +40,13 @@ def test_frontend_loads_without_vite_and_completes_passwordless_flow(session_fac
 
     app.dependency_overrides[get_db] = override_get_db
 
-    captured_otps = []
-
-    async def fake_send(self, *, to_email, to_name, subject, html_content, tags=None):
-        m = re.search(r">([A-Z2-9]{8})<", html_content)
-        if m:
-            captured_otps.append(m.group(1))
-        return True, "msg-e2e-1", None
+    async def read_queued_otp():
+        async with session_factory() as db:
+            item = (await db.execute(select(EmailOutbox).where(
+                EmailOutbox.template_name == "registration_otp"
+            ))).scalar_one()
+            payload = json.loads(decrypt_field(item.payload_encrypted, aad=str(item.id)))
+            return decrypt_otp_outbox_payload(payload["otp_enc"], str(item.id))
 
     port = _free_port()
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
@@ -58,7 +63,8 @@ def test_frontend_loads_without_vite_and_completes_passwordless_flow(session_fac
             except Exception:
                 time.sleep(0.2)
 
-        with patch("backend.app.integrations.brevo.client.BrevoClient.send_transactional_email", new=fake_send):
+        with patch("backend.app.integrations.brevo.client.BrevoClient.send_transactional_email",
+                   side_effect=AssertionError("Browser request must queue email, not dispatch it")):
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 page = browser.new_page(viewport={"width": 1280, "height": 800})
@@ -95,8 +101,8 @@ def test_frontend_loads_without_vite_and_completes_passwordless_flow(session_fac
 
                 # Wait for 8-character OTP grid
                 page.wait_for_selector(".otp-cell", timeout=10000)
-                assert len(captured_otps) == 1
-                otp = captured_otps[0]
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    otp = executor.submit(lambda: asyncio.run(read_queued_otp())).result(timeout=10)
                 cells = page.locator(".otp-cell")
                 assert cells.count() == 8
                 for idx, ch in enumerate(otp):

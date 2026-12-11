@@ -103,10 +103,14 @@ async def create_vault_and_intent(
         await db.execute(select(TransactionIntent).where(TransactionIntent.idempotency_key == idempotency_key))
     ).scalar_one_or_none()
     if existing_intent is not None:
+        if existing_intent.user_id != user.id or existing_intent.tx_type != TxType.CREATE_VAULT.value:
+            raise ConflictError("Idempotency key already used.")
         vault = (await db.execute(select(Vault).where(Vault.id == existing_intent.vault_id))).scalar_one()
         return vault, existing_intent
 
-    app_id = settings.ALGORAND_V2_APP_ID or settings.ALGORAND_LEGACY_APP_ID
+    app_id = settings.ALGORAND_V2_APP_ID
+    if not app_id or app_id == settings.ALGORAND_LEGACY_APP_ID:
+        raise ValidationError("V2 Testnet contract is not configured; new vault creation is unavailable.")
     vault_code = f"V2-{secrets.token_hex(6).upper()}"
     box_key = compute_v2_box_key(wallet_address, vault_code)
 
@@ -203,6 +207,9 @@ async def create_deposit_intent(
         await db.execute(select(TransactionIntent).where(TransactionIntent.idempotency_key == idempotency_key))
     ).scalar_one_or_none()
     if existing is not None:
+        if (existing.user_id != user.id or existing.vault_id != vault_id
+                or existing.tx_type != TxType.DEPOSIT.value or existing.amount_microalgo != amount_microalgo):
+            raise ConflictError("Idempotency key already used.")
         return existing
 
     vault = (
@@ -279,6 +286,8 @@ async def create_withdraw_intent(
         await db.execute(select(TransactionIntent).where(TransactionIntent.idempotency_key == idempotency_key))
     ).scalar_one_or_none()
     if existing is not None:
+        if existing.user_id != user.id or existing.vault_id != vault_id or existing.tx_type != TxType.WITHDRAW.value:
+            raise ConflictError("Idempotency key already used.")
         return existing
 
     vault = (
@@ -332,6 +341,27 @@ async def create_withdraw_intent(
     return intent
 
 
+def validate_intent_tx_id(intent: TransactionIntent, tx_id: str) -> None:
+    """A transaction ID commits to the exact unsigned bytes including its atomic group."""
+    try:
+        expected = {encoding.msgpack_decode(raw).get_txid()
+                    for raw in (intent.unsigned_txns_json or {}).get("txns_b64", [])}
+    except Exception as exc:
+        raise ValidationError("Invalid stored transaction intent.") from exc
+    if not expected or tx_id not in expected:
+        raise ValidationError("Transaction ID does not match the authorized intent.")
+
+
+def verify_indexer_confirmation(intent: TransactionIntent, tx_id: str, chain_tx: dict) -> int:
+    validate_intent_tx_id(intent, tx_id)
+    confirmed_round = int(chain_tx.get("confirmed-round") or 0)
+    if (confirmed_round <= 0 or chain_tx.get("id") != tx_id
+            or chain_tx.get("sender") != intent.wallet_address
+            or (intent.expected_group_id and chain_tx.get("group") != intent.expected_group_id)):
+        raise ValidationError("Blockchain confirmation does not match the authorized intent.")
+    return confirmed_round
+
+
 async def confirm_submitted_transaction(
     db: AsyncSession,
     *,
@@ -350,6 +380,7 @@ async def confirm_submitted_transaction(
     ).scalar_one_or_none()
     if intent is None:
         raise NotFoundError("Transaction intent not found.")
+    validate_intent_tx_id(intent, tx_id)
 
     existing_tx = (
         await db.execute(
@@ -359,8 +390,18 @@ async def confirm_submitted_transaction(
             )
         )
     ).scalar_one_or_none()
-    if existing_tx is not None and existing_tx.status == TxStatus.CONFIRMED.value:
-        return existing_tx
+    if existing_tx is not None:
+        if existing_tx.intent_id != intent.id or existing_tx.user_id != user.id:
+            raise ConflictError("Transaction is already associated with a different intent.")
+        if existing_tx.status == TxStatus.CONFIRMED.value:
+            return existing_tx
+    # Only one projection per atomic group/intent, regardless of which member ID is submitted.
+    prior_tx = (await db.execute(select(FinancialTransaction).where(
+        FinancialTransaction.intent_id == intent.id,
+        FinancialTransaction.status == TxStatus.CONFIRMED.value,
+    ).limit(1))).scalar_one_or_none()
+    if prior_tx is not None:
+        return prior_tx
 
     chain_tx = await algorand_client.get_indexer_transaction(tx_id)
     pending_tx = None if chain_tx else await algorand_client.get_pending_transaction(tx_id)
@@ -391,21 +432,11 @@ async def confirm_submitted_transaction(
         fin_tx = existing_tx
 
     confirmed_round = None
-    if chain_tx:
-        confirmed_round = chain_tx.get("confirmed-round")
-        sender = chain_tx.get("sender")
-        if sender != intent.wallet_address:
-            fin_tx.status = TxStatus.FAILED.value
-            fin_tx.failure_reason = "Sender mismatch against intent wallet."
-            await db.flush()
-            raise ValidationError("Blockchain transaction sender does not match expected wallet.")
+    if chain_tx and chain_tx.get("confirmed-round", 0) > 0:
+        confirmed_round = verify_indexer_confirmation(intent, tx_id, chain_tx)
     elif pending_tx and pending_tx.get("confirmed-round", 0) > 0:
-        confirmed_round = pending_tx.get("confirmed-round")
-        if pending_tx.get("txn", {}).get("txn", {}).get("snd") != intent.wallet_address:
-            fin_tx.status = TxStatus.FAILED.value
-            fin_tx.failure_reason = "Pending sender mismatch."
-            await db.flush()
-            raise ValidationError("Blockchain transaction sender mismatch.")
+        # The configured Algod returned a confirmed response for an exact expected ID.
+        confirmed_round = int(pending_tx["confirmed-round"])
     else:
         intent.status = TxStatus.PENDING.value
         await db.flush()

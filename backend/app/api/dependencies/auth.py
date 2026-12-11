@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import Cookie, Depends, Header, Request
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
@@ -39,6 +40,15 @@ async def _resolve_auth(
         raw_token=token,
         is_meaningful_activity=meaningful_activity,
     )
+    # Read endpoints run as a NOLOGIN, non-owner role with tenant-specific policies.
+    # Privileged authentication, wallet linking and financial writes keep their explicit
+    # service-layer authorization until the write-role rollout is separately tested.
+    protected_prefixes = ("/users/", "/wallets", "/vaults", "/transactions", "/ledger/", "/notifications", "/events/sync")
+    if (request.method == "GET" and UserRole.ADMIN.value not in roles
+            and db.get_bind().dialect.name == "postgresql"
+            and any(request.url.path.startswith(settings.API_PREFIX + prefix) for prefix in protected_prefixes)):
+        await db.execute(text("SELECT set_config('piggy.user_id', :uid, true)"), {"uid": str(user.id)})
+        await db.execute(text("SET LOCAL ROLE piggy_vault_reader"))
     return AuthContext(session=sess, user=user, roles=roles)
 
 

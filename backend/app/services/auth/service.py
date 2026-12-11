@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
@@ -47,7 +47,7 @@ from backend.app.models.auth import (
     UserSettings,
 )
 from backend.app.models.comms_audit import AuditLog, SecurityEvent
-from backend.app.services.email.outbox import dispatch_outbox_item, enqueue_email
+from backend.app.services.email.outbox import enqueue_email
 from backend.app.services.notifications.service import create_notification
 
 
@@ -139,7 +139,9 @@ async def register_investor(
         )
     ).scalars().first()
     if existing is not None:
-        if existing.status != AccountStatus.PENDING_VERIFICATION.value:
+        if (existing.status != AccountStatus.PENDING_VERIFICATION.value
+                or existing.email_blind_index != email_bidx
+                or existing.username_normalized != norm_username):
             raise ConflictError("An account with this username or email already exists.")
         user = existing
         user.full_name_encrypted = encrypt_field(full_name.strip(), aad=str(user.id)) or ""
@@ -191,7 +193,7 @@ async def register_investor(
         "challenge_id": str(challenge.id),
         "expires_in_seconds": settings.OTP_EXPIRY_SECONDS,
         "resend_cooldown_seconds": settings.OTP_RESEND_COOLDOWN_SECONDS,
-        "message": "Verification code sent to your email address.",
+        "message": "Verification code requested. Check your email shortly.",
     }
 
 
@@ -263,6 +265,14 @@ async def _issue_otp_challenge(
 ) -> AuthChallenge:
     now = datetime.now(timezone.utc)
 
+    # Serialize issuance and verification using a consistent user-before-challenge lock order.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    count = await db.scalar(select(func.count()).select_from(AuthChallenge).where(
+        AuthChallenge.user_id == user.id, AuthChallenge.created_at >= now - timedelta(hours=1)
+    ))
+    if count >= settings.OTP_REQUEST_LIMIT_PER_HOUR:
+        raise RateLimitError("Too many verification requests.", retry_after=3600)
+
     # Check active resend cooldown
     active_stmt = (
         select(AuthChallenge)
@@ -313,7 +323,7 @@ async def _issue_otp_challenge(
     db.add(challenge)
     await db.flush()
 
-    outbox_item = await enqueue_email(
+    await enqueue_email(
         db,
         user_id=user.id,
         recipient_email=email_plain,
@@ -325,8 +335,7 @@ async def _issue_otp_challenge(
         expires_at=expires_at,
         otp_plaintext=otp_code,
     )
-    # Priority 0 OTPs dispatch immediately without waiting behind general email queue
-    await dispatch_outbox_item(db, outbox_item)
+    # Commit challenge and durable outbox together; delivery is worker-owned.
     return challenge
 
 
@@ -341,8 +350,6 @@ async def verify_otp_and_login(
     user_agent: Optional[str] = None,
 ) -> tuple[str, str, User, list[str]]:
     normalized_otp = normalize_otp_input(otp_code)
-    if not is_valid_otp_format(normalized_otp):
-        raise AuthenticationError("Invalid verification code.", code="INVALID_OTP")
 
     now = datetime.now(timezone.utc)
     user: Optional[User] = None
@@ -352,11 +359,11 @@ async def verify_otp_and_login(
             cid = uuid.UUID(challenge_id)
         except ValueError as exc:
             raise AuthenticationError("Invalid verification challenge.", code="INVALID_CHALLENGE") from exc
-        ch_stmt = select(AuthChallenge).where(AuthChallenge.id == cid).with_for_update()
-        challenge = (await db.execute(ch_stmt)).scalar_one_or_none()
-        if challenge is None:
+        owner_id = await db.scalar(select(AuthChallenge.user_id).where(AuthChallenge.id == cid))
+        if owner_id is None:
             raise AuthenticationError("Invalid or expired verification code.", code="INVALID_OTP")
-        user = (await db.execute(select(User).where(User.id == challenge.user_id).with_for_update())).scalar_one_or_none()
+        user = (await db.execute(select(User).where(User.id == owner_id).with_for_update())).scalar_one_or_none()
+        challenge = (await db.execute(select(AuthChallenge).where(AuthChallenge.id == cid).with_for_update())).scalar_one_or_none()
     elif identifier:
         kind, norm_val = normalize_identifier(identifier)
         if kind == "email":
@@ -386,6 +393,17 @@ async def verify_otp_and_login(
         raise AuthenticationError("Invalid or expired verification code.", code="INVALID_OTP")
     if user.status == AccountStatus.SUSPENDED.value:
         raise ForbiddenError("Account is suspended.", code="ACCOUNT_SUSPENDED")
+    if identifier:
+        try:
+            kind, normalized = normalize_identifier(identifier)
+        except ValueError as exc:
+            raise AuthenticationError("Invalid verification code.", code="INVALID_OTP") from exc
+        matches = (user.email_blind_index == compute_blind_index(normalized, namespace="email")
+                   if kind == "email" else user.username_normalized == normalized)
+        if not matches:
+            raise AuthenticationError("Invalid verification code.", code="INVALID_OTP")
+    if challenge.purpose != purpose.value or purpose not in {OtpPurpose.LOGIN, OtpPurpose.REGISTER}:
+        raise AuthenticationError("Invalid verification code.", code="INVALID_OTP")
     if challenge.consumed_at is not None or challenge.invalidated_at is not None:
         raise AuthenticationError("Verification code has already been used or invalidated.", code="OTP_REPLAYED")
     if now > _as_utc(challenge.expires_at):
@@ -394,7 +412,7 @@ async def verify_otp_and_login(
         raise AuthenticationError("Maximum verification attempts exceeded. Request a new code.", code="OTP_LOCKED")
 
     ip_h = hash_ip(ip_addr)
-    if not verify_otp_digest(str(challenge.id), normalized_otp, challenge.purpose, challenge.otp_digest):
+    if not is_valid_otp_format(normalized_otp) or not verify_otp_digest(str(challenge.id), normalized_otp, challenge.purpose, challenge.otp_digest):
         challenge.attempts += 1
         db.add(
             LoginAttempt(
@@ -426,7 +444,8 @@ async def verify_otp_and_login(
                 priority=EmailPriority.SECURITY,
                 context={"username": user.username},
             )
-        await db.flush()
+        # Persist the rejected attempt and any lockout before returning 401.
+        await db.commit()
         raise AuthenticationError("Invalid verification code.", code="INVALID_OTP")
 
     # Atomic consumption
@@ -545,9 +564,15 @@ async def validate_active_session(
     if not raw_token:
         raise AuthenticationError("Session token missing.")
     digest = compute_session_digest(raw_token)
-    sess = (await db.execute(select(AuthSession).where(AuthSession.token_digest == digest))).scalar_one_or_none()
-    if sess is None:
+    rows = (await db.execute(select(AuthSession, User, Role.name)
+        .join(User, User.id == AuthSession.user_id)
+        .outerjoin(UserRoleAssignment, UserRoleAssignment.user_id == User.id)
+        .outerjoin(Role, Role.id == UserRoleAssignment.role_id)
+        .where(AuthSession.token_digest == digest))).all()
+    if not rows:
         raise AuthenticationError("Invalid session.")
+    sess, user, _ = rows[0]
+    roles = [row[2] for row in rows if row[2] is not None]
 
     now = datetime.now(timezone.utc)
     if sess.revoked_at is not None:
@@ -563,8 +588,7 @@ async def validate_active_session(
         await db.flush()
         raise AuthenticationError("Session reached maximum lifetime.", code="SESSION_ABSOLUTE_EXPIRED")
 
-    user = (await db.execute(select(User).where(User.id == sess.user_id))).scalar_one_or_none()
-    if user is None or user.status != AccountStatus.ACTIVE.value:
+    if user.status != AccountStatus.ACTIVE.value:
         raise ForbiddenError("Account is not active.", code="ACCOUNT_SUSPENDED")
 
     # Background polling / SSE heartbeats MUST NOT extend inactivity expiration
@@ -575,7 +599,6 @@ async def validate_active_session(
             sess.idle_expires_at = now + timedelta(seconds=settings.SESSION_IDLE_TIMEOUT_SECONDS)
             await db.flush()
 
-    roles = await get_user_roles(db, user.id)
     return sess, user, roles
 
 

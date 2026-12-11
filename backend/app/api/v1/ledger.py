@@ -19,12 +19,17 @@ async def get_investor_ledger_summary(
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    vaults = (await db.execute(select(Vault).where(Vault.user_id == auth.user.id))).scalars().all()
-    total_saved_microalgo = sum(
-        v.deposited_microalgo for v in vaults if v.status != VaultStatus.WITHDRAWN.value and not v.legacy_unverified
-    )
-    active_count = sum(1 for v in vaults if v.status in {VaultStatus.ACTIVE.value, VaultStatus.TARGET_REACHED.value, VaultStatus.DEADLINE_REACHED.value})
-    completed_count = sum(1 for v in vaults if v.status == VaultStatus.WITHDRAWN.value)
+    total_saved_microalgo, active_count, completed_count = (await db.execute(
+        select(
+            func.coalesce(func.sum(Vault.deposited_microalgo).filter(
+                Vault.status != VaultStatus.WITHDRAWN.value, Vault.legacy_unverified.is_(False)
+            ), 0),
+            func.count(Vault.id).filter(Vault.status.in_([
+                VaultStatus.ACTIVE.value, VaultStatus.TARGET_REACHED.value, VaultStatus.DEADLINE_REACHED.value
+            ])),
+            func.count(Vault.id).filter(Vault.status == VaultStatus.WITHDRAWN.value),
+        ).where(Vault.user_id == auth.user.id)
+    )).one()
     pending_txs = (
         await db.execute(
             select(func.count(FinancialTransaction.id)).where(
@@ -34,7 +39,7 @@ async def get_investor_ledger_summary(
         )
     ).scalar_one()
     return {
-        "total_saved_microalgo": total_saved_microalgo,
+        "total_saved_microalgo": int(total_saved_microalgo),
         "active_vaults": active_count,
         "completed_vaults": completed_count,
         "pending_transactions": int(pending_txs or 0),

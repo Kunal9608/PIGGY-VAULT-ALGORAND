@@ -19,9 +19,10 @@ from backend.app.core.constants import EmailPriority, JobStatus, VaultStatus
 from backend.app.core.encryption import decrypt_field
 from backend.app.core.logging import logger
 from backend.app.database.connection import build_engine
+from backend.app.integrations.coingecko.client import price_service
 from backend.app.integrations.redis.client import redis_manager
 from backend.app.models.auth import AuthChallenge, AuthSession, User, UserSettings
-from backend.app.models.comms_audit import BackgroundJob, EventOutbox
+from backend.app.models.comms_audit import BackgroundJob, EmailOutbox, EventOutbox
 from backend.app.models.financial import IdempotencyKey
 from backend.app.models.wallet_vault import Vault
 from backend.app.services.email.outbox import enqueue_email, process_pending_emails
@@ -30,7 +31,7 @@ from backend.app.services.reconciliation.service import run_reconciliation
 
 async def run_email_cycle(session_maker: async_sessionmaker[AsyncSession]) -> int:
     async with session_maker() as db:
-        count = await process_pending_emails(db, limit=settings.EMAIL_WORKER_CONCURRENCY * 4)
+        count = await process_pending_emails(db, limit=1)
         await db.commit()
         return count
 
@@ -69,17 +70,22 @@ async def run_maintenance_cycle(session_maker: async_sessionmaker[AsyncSession])
         soon = now + timedelta(hours=24)
         upcoming_vaults = (
             await db.execute(
-                select(Vault).where(
+                select(Vault, User, UserSettings)
+                .join(User, User.id == Vault.user_id)
+                .outerjoin(UserSettings, UserSettings.user_id == Vault.user_id)
+                .where(
                     Vault.status == VaultStatus.ACTIVE.value,
                     Vault.deadline_at > now,
                     Vault.deadline_at <= soon,
                     Vault.user_id.is_not(None),
                 )
             )
-        ).scalars().all()
-        for v in upcoming_vaults:
-            u = (await db.execute(select(User).where(User.id == v.user_id))).scalar_one_or_none()
-            us = (await db.execute(select(UserSettings).where(UserSettings.user_id == v.user_id))).scalar_one_or_none()
+        ).all()
+        keys = [f"deadline_rem:{v.id}" for v, _, _ in upcoming_vaults]
+        existing_keys = set((await db.scalars(select(EmailOutbox.dedup_key).where(EmailOutbox.dedup_key.in_(keys)))).all()) if keys else set()
+        for v, u, us in upcoming_vaults:
+            if f"deadline_rem:{v.id}" in existing_keys:
+                continue
             if u and (us is None or us.deadline_reminders_enabled):
                 email_plain = decrypt_field(u.email_encrypted, aad=str(u.id)) or ""
                 if email_plain:
@@ -122,34 +128,27 @@ async def worker_loop(mode: str, stop_event: asyncio.Event) -> None:
         logger.info("Worker Redis: CONNECTED", extra={"operation": "worker.redis"})
     else:
         logger.warning("Worker Redis: FAILED (local fallback active)", extra={"operation": "worker.redis"})
-    last_recon = 0.0
-    last_maint = 0.0
-    try:
+    async def cycle_loop(name, callback, interval):
         while not stop_event.is_set():
-            now_mono = asyncio.get_running_loop().time()
             try:
-                if mode in {"all", "email"}:
-                    await run_email_cycle(worker_session_maker)
-                if mode == "reconciliation" or (
-                    mode == "all" and (now_mono - last_recon) >= settings.ALGORAND_RECONCILIATION_INTERVAL_SECONDS
-                ):
-                    await run_reconciliation_cycle(worker_session_maker)
-                    last_recon = now_mono
-                if mode == "maintenance" or (mode == "all" and (now_mono - last_maint) >= 60.0):
-                    await run_maintenance_cycle(worker_session_maker)
-                    last_maint = now_mono
+                await callback(worker_session_maker)
             except Exception as exc:
-                logger.error("Worker cycle error (%s): %s", mode, type(exc).__name__, extra={"operation": "worker.error"})
-
-            interval = (
-                settings.ALGORAND_RECONCILIATION_INTERVAL_SECONDS
-                if mode == "reconciliation"
-                else settings.WORKER_POLL_INTERVAL_SECONDS
-            )
+                logger.error("Worker cycle error (%s): %s", name, type(exc).__name__, extra={"operation": "worker.error"})
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=interval)
             except asyncio.TimeoutError:
                 pass
+
+    loops = {
+        "email": (run_email_cycle, 1),
+        "reconciliation": (run_reconciliation_cycle, settings.ALGORAND_RECONCILIATION_INTERVAL_SECONDS),
+        "maintenance": (run_maintenance_cycle, 60),
+        "price": (price_service.refresh, settings.PRICE_CACHE_TTL_SECONDS),
+    }
+    try:
+        await asyncio.gather(*(cycle_loop(name, fn, interval)
+                               for name, (fn, interval) in loops.items()
+                               if mode in {"all", name}))
     finally:
         await worker_engine.dispose()
         logger.info("Worker stopped cleanly (%s)", mode, extra={"operation": "worker.stop"})
@@ -159,7 +158,7 @@ def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(description="PIGGY VAULT V2 Background Worker")
-    parser.add_argument("--mode", choices=["all", "email", "reconciliation", "maintenance"], default="all")
+    parser.add_argument("--mode", choices=["all", "email", "reconciliation", "maintenance", "price"], default="all")
     args = parser.parse_args()
 
     stop_event = asyncio.Event()

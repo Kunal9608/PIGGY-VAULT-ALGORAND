@@ -35,6 +35,7 @@ def _compile_uuid_sqlite(type_, compiler, **kw):
 import backend.app.models  # noqa: F401
 from backend.app.database.base import Base
 from backend.app.database.session import get_db
+from backend.app.integrations.redis.client import redis_manager
 from backend.app.main import app
 from backend.app.models.auth import Role
 from backend.app.models.comms_audit import EventOutbox
@@ -95,3 +96,9 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def cleanup_redis_connections():
+    yield
+    await redis_manager.close()

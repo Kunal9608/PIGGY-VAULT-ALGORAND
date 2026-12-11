@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.dependencies.auth import AuthContext, get_current_auth_passive
 from backend.app.core.config import settings
+from backend.app.database.connection import AsyncSessionLocal
 from backend.app.database.session import get_db
 from backend.app.events.bus import event_bus
+from backend.app.services.auth.service import validate_active_session
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -36,13 +38,19 @@ async def stream_events(
         last_event_id=last_id,
     )
 
+    # Streaming responses must not retain a checked-out DB connection.
+    await db.commit()
     user_key = str(auth.user.id)
+    session_id = str(auth.session.id)
+    token = request.cookies.get(settings.SESSION_COOKIE_NAME, "")
     user_queue = await event_bus.subscribe(user_key)
     admin_queue = await event_bus.subscribe("channel:admin") if auth.is_admin else None
 
     async def event_generator():
         try:
             for item in missed:
+                if item["event"] == "session.terminated":
+                    continue
                 yield _format_sse(item["id"], item["event"], item)
             yield _format_sse("0", "connected", {"user_id": user_key, "is_admin": auth.is_admin})
             while True:
@@ -53,10 +61,19 @@ async def stream_events(
                         user_queue.get(),
                         timeout=settings.SSE_HEARTBEAT_INTERVAL_SECONDS,
                     )
+                    if item["event"] == "session.terminated" and item.get("data", {}).get("new_session_id") == session_id:
+                        continue
                     yield _format_sse(item["id"], item["event"], item)
                     if item["event"] == "session.terminated":
                         break
                 except asyncio.TimeoutError:
+                    # Revalidate using a short-lived session, including cross-process revocations.
+                    try:
+                        async with AsyncSessionLocal() as check_db:
+                            await validate_active_session(check_db, raw_token=token, is_meaningful_activity=False)
+                    except Exception:
+                        yield _format_sse("0", "session.terminated", {"reason": "session_invalid"})
+                        break
                     if admin_queue is not None and not admin_queue.empty():
                         admin_item = admin_queue.get_nowait()
                         yield _format_sse(admin_item["id"], admin_item["event"], admin_item)

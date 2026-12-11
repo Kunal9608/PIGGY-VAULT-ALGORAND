@@ -38,8 +38,8 @@ export function buildAuthShowcase() {
         el("div", { class: "auth-metric-val", text: "2,000 ALGO" }),
       ]),
       el("div", {}, [
-        el("div", { class: "auth-metric-label", text: "Custody Risk" }),
-        el("div", { class: "auth-metric-val", style: "color:var(--primary-accent);", text: "0% (On-Chain)" }),
+        el("div", { class: "auth-metric-label", text: "Withdrawal Rule" }),
+        el("div", { class: "auth-metric-val", style: "color:var(--primary-accent);", text: "Target or date" }),
       ]),
     ]),
   ]);
@@ -64,7 +64,7 @@ export function buildAuthShowcase() {
       }),
       previewCard,
       el("div", { class: "auth-pillars" }, [
-        pillar("shield", "100% Non-Custodial Control", "Your Pera Wallet signs every deposit and withdrawal; admins never hold keys."),
+        pillar("shield", "Non-custodial design", "Your Pera Wallet signs every deposit and withdrawal; admins never hold keys."),
         pillar("lock", "Smart-Contract Discipline", "Funds stay isolated in Algorand Box Storage until your goal condition clears."),
         pillar("check", "Passwordless 8-Char OTP", "Single-device session enforcement with encrypted audit logs."),
       ]),

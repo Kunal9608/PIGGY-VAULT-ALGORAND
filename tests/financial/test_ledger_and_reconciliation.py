@@ -6,16 +6,21 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from algosdk import account, util
+from algosdk import account, encoding, transaction, util
 from sqlalchemy import select
 
 from backend.app.core.constants import MICROALGO_PER_ALGO, TxStatus, TxType, VaultStatus
 from backend.app.core.encryption import encrypt_field
+from backend.app.core.exceptions import ValidationError
 from backend.app.integrations.algorand.client import algorand_client
 from backend.app.models.auth import User
-from backend.app.models.financial import FinancialTransaction, LedgerEntry
+from backend.app.models.financial import FinancialTransaction, LedgerEntry, TransactionIntent
 from backend.app.models.wallet_vault import Vault
-from backend.app.services.blockchain.tx_engine import apply_confirmed_transaction
+from backend.app.services.blockchain.tx_engine import (
+    apply_confirmed_transaction,
+    validate_intent_tx_id,
+    verify_indexer_confirmation,
+)
 from backend.app.services.reconciliation.service import run_reconciliation
 from scripts.migrate_legacy_data import map_legacy_goal_row
 
@@ -129,3 +134,22 @@ async def test_idempotent_tx_settlement_and_reconciliation_flag(db_session):
 
     run = await run_reconciliation(db_session, app_id=757858796)
     assert run.findings_count >= 1
+
+
+@pytest.mark.financial
+def test_intent_rejects_unrelated_transaction_id():
+    import base64
+
+    _, sender = account.generate_account()
+    _, receiver = account.generate_account()
+    sp = transaction.SuggestedParams(1000, 1, 100, base64.b64encode(bytes(32)).decode(), flat_fee=True)
+    expected = transaction.PaymentTxn(sender, sp, receiver, 1000)
+    unrelated = transaction.PaymentTxn(sender, sp, receiver, 2000)
+    intent = TransactionIntent(wallet_address=sender, unsigned_txns_json={"txns_b64": [encoding.msgpack_encode(expected)]})
+    txid = expected.get_txid()
+    validate_intent_tx_id(intent, txid)
+    with pytest.raises(ValidationError):
+        validate_intent_tx_id(intent, unrelated.get_txid())
+    assert verify_indexer_confirmation(intent, txid, {"id": txid, "sender": sender, "confirmed-round": 10}) == 10
+    with pytest.raises(ValidationError):
+        verify_indexer_confirmation(intent, txid, {"id": txid, "sender": receiver, "confirmed-round": 10})
